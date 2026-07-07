@@ -6,6 +6,16 @@ struct ClipLocation: Equatable, Sendable {
     let clipIndex: Int
 }
 
+enum GuideAxis: String, Codable, Sendable, Equatable {
+    case horizontal, vertical
+}
+
+struct Guide: Codable, Sendable, Equatable, Identifiable {
+    var id: String = UUID().uuidString
+    var axis: GuideAxis
+    var position: Double // normalized 0-1 (top→bottom for horizontal, left→right for vertical)
+}
+
 /// Written on tab switch and save, not live — playhead mutates every frame.
 struct TimelineViewState: Codable, Sendable, Equatable {
     var playheadFrame: Int = 0
@@ -20,6 +30,8 @@ struct Timeline: Codable, Sendable, Equatable, Identifiable {
     var width: Int = 1920
     var height: Int = 1080
     var settingsConfigured: Bool = false
+    var letterboxRatio: Double? = nil
+    var guides: [Guide] = []
     var folderId: String?
     var tracks: [Track] = []
 
@@ -70,7 +82,7 @@ struct Timeline: Codable, Sendable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, fps, width, height, settingsConfigured, folderId, tracks
+        case id, name, fps, width, height, settingsConfigured, letterboxRatio, guides, folderId, tracks
     }
 }
 
@@ -84,6 +96,8 @@ extension Timeline {
             width: try c.decode(Int.self, forKey: .width),
             height: try c.decode(Int.self, forKey: .height),
             settingsConfigured: (try? c.decode(Bool.self, forKey: .settingsConfigured)) ?? false,
+            letterboxRatio: try? c.decode(Double.self, forKey: .letterboxRatio),
+            guides: (try? c.decode([Guide].self, forKey: .guides)) ?? [],
             folderId: try? c.decode(String.self, forKey: .folderId),
             tracks: try c.decode([Track].self, forKey: .tracks)
         )
@@ -177,6 +191,7 @@ struct Clip: Codable, Sendable, Equatable, Identifiable {
     var cropTrack: KeyframeTrack<Crop>?
     var volumeTrack: KeyframeTrack<Double>?
 
+    var isAdjustment: Bool { mediaType == .adjustment }
     var effects: [Effect]?
 
     /// How this clip composites over the tracks below it. nil = normal (source-over).

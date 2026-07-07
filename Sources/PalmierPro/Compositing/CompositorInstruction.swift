@@ -5,6 +5,7 @@ struct LayerPlan: Sendable {
     enum Source: Sendable {
         case track(CMPersistentTrackID)
         case text
+        case adjustment
         /// Nested timeline: children composite into a `canvas`-sized unit, then the nest clip's pipeline applies.
         case group(children: [LayerPlan], canvas: CGSize)
     }
@@ -21,7 +22,7 @@ struct LayerPlan: Sendable {
     func collectTrackIDs(into ids: inout [CMPersistentTrackID]) {
         switch source {
         case .track(let id): ids.append(id)
-        case .text: break
+        case .text, .adjustment: break
         case .group(let children, _):
             for child in children { child.collectTrackIDs(into: &ids) }
         }
@@ -39,12 +40,14 @@ final class CompositorInstruction: NSObject, AVVideoCompositionInstructionProtoc
     let layers: [LayerPlan]
     let renderSize: CGSize
     let fps: Int
+    let letterboxRatio: Double?
 
-    init(timeRange: CMTimeRange, layers: [LayerPlan], renderSize: CGSize, fps: Int) {
+    init(timeRange: CMTimeRange, layers: [LayerPlan], renderSize: CGSize, fps: Int, letterboxRatio: Double? = nil) {
         self.timeRange = timeRange
         self.layers = layers
         self.renderSize = renderSize
         self.fps = fps
+        self.letterboxRatio = letterboxRatio
         var all: [CMPersistentTrackID] = []
         for layer in layers { layer.collectTrackIDs(into: &all) }
         var seen = Set<CMPersistentTrackID>()

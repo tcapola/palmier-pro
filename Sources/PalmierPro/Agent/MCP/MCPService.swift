@@ -8,7 +8,7 @@ final class MCPService {
 
     static let port: UInt16 = 19789
 
-    private static let enabledKey = "io.palmier.pro.mcp.enabled"
+    private static let enabledKey = "com.kawenreel.app.mcp.enabled"
 
     static var isEnabledPreference: Bool {
         get {
@@ -28,8 +28,8 @@ final class MCPService {
     @ObservationIgnored
     private var httpServer: MCPHTTPServer?
 
-    init(editorProvider: @escaping () -> EditorViewModel?) {
-        self.toolExecutor = ToolExecutor(editorProvider: editorProvider)
+    init(editorProvider: @escaping () -> EditorViewModel?, openProject: ((String) async throws -> EditorViewModel)? = nil) {
+        self.toolExecutor = ToolExecutor(editorProvider: editorProvider, openProject: openProject)
     }
 
     func start() {

@@ -59,10 +59,10 @@ enum CompositionBuilder {
         )
 
         for (trackIdx, track) in timeline.tracks.enumerated() {
-            // Text is composited at render, not as a track.
+            // Text and adjustment are composited at render, not as tracks.
             let sortedClips = track.clips
                 .sorted { $0.startFrame < $1.startFrame }
-                .filter { $0.mediaType != .text }
+                .filter { $0.mediaType != .text && $0.mediaType != .adjustment }
             guard !sortedClips.isEmpty else { continue }
             if track.type == .audio {
                 try await insertAudioLane(clips: sortedClips, parentTrackIndex: trackIdx, nest: nil, depth: 0, ctx: ctx)
@@ -569,7 +569,7 @@ enum CompositionBuilder {
             switch mapping.kind {
             case .timeline(let trackIndex, let clipIds):
                 guard timeline.tracks.indices.contains(trackIndex) else { continue }
-                ids = clipIds ?? Set(timeline.tracks[trackIndex].clips.filter { $0.mediaType != .text }.map(\.id))
+                ids = clipIds ?? Set(timeline.tracks[trackIndex].clips.filter { $0.mediaType != .text && $0.mediaType != .adjustment }.map(\.id))
             case .nested(let clips, _, _):
                 ids = Set(clips.map(\.id))
             case .blackBackground:
@@ -645,7 +645,9 @@ enum CompositionBuilder {
             var prevEndFrame = Int.min
             for clip in track.clips.sorted(by: { $0.startFrame < $1.startFrame }) where clip.durationFrames > 0 {
                 let plan: LayerPlan
-                if clip.mediaType == .text {
+                if clip.mediaType == .adjustment {
+                    plan = LayerPlan(source: .adjustment, clip: clip, natSize: renderSize, preferredTransform: .identity)
+                } else if clip.mediaType == .text {
                     guard !(clip.textContent ?? "").isEmpty else { continue }
                     plan = LayerPlan(source: .text, clip: clip, natSize: renderSize, preferredTransform: .identity)
                 } else if clip.mediaType == .sequence {
@@ -737,7 +739,8 @@ enum CompositionBuilder {
             guard range.duration > .zero else { continue }
             let layers = active.map { entries[$0].plan }
             instructions.append(CompositorInstruction(
-                timeRange: range, layers: layers, renderSize: renderSize, fps: timeline.fps
+                timeRange: range, layers: layers, renderSize: renderSize, fps: timeline.fps,
+                letterboxRatio: timeline.letterboxRatio
             ))
         }
         return instructions

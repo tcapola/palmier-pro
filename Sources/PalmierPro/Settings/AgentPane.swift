@@ -8,10 +8,21 @@ struct AgentPane: View {
     @State private var draft: String = ""
     @FocusState private var isFocused: Bool
 
+    @State private var hasORKey: Bool = false
+    @State private var maskedORKey: String = ""
+    @State private var draftOR: String = ""
+    @FocusState private var isORFocused: Bool
+    #if DEBUG
+    @State private var devBypassOR = OpenRouterKeychain.devBypassEnabled
+    #endif
+
     private let consoleURL = URL(string: "https://console.anthropic.com/settings/keys")!
+    private let openRouterConsoleURL = URL(string: "https://openrouter.ai/keys")!
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppTheme.Spacing.lg) {
+            openRouterSection
+            Divider().overlay(AppTheme.Border.subtleColor)
             apiKeySection
             Divider().overlay(AppTheme.Border.subtleColor)
             mcpSection
@@ -109,14 +120,17 @@ struct AgentPane: View {
 
     private func refresh() {
         Task { @MainActor in
-            let key = await Self.loadKey()
-            applyKey(key)
+            let keys = await Task.detached(priority: .utility) {
+                (anthropic: AnthropicKeychain.load() ?? "", openRouter: OpenRouterKeychain.load() ?? "")
+            }.value
+            hasKey = !keys.anthropic.isEmpty
+            maskedKey = mask(keys.anthropic)
+            hasORKey = !keys.openRouter.isEmpty
+            maskedORKey = mask(keys.openRouter)
+            #if DEBUG
+            devBypassOR = OpenRouterKeychain.devBypassEnabled
+            #endif
         }
-    }
-
-    private func applyKey(_ key: String) {
-        hasKey = !key.isEmpty
-        maskedKey = mask(key)
     }
 
     private func save() {
@@ -128,7 +142,7 @@ struct AgentPane: View {
             await Task.detached(priority: .userInitiated) {
                 AnthropicKeychain.save(key)
             }.value
-            applyKey(key)
+            refresh()
         }
     }
 
@@ -138,19 +152,139 @@ struct AgentPane: View {
             await Task.detached(priority: .userInitiated) {
                 AnthropicKeychain.delete()
             }.value
-            applyKey("")
+            refresh()
         }
-    }
-
-    private static func loadKey() async -> String {
-        await Task.detached(priority: .utility) {
-            AnthropicKeychain.load() ?? ""
-        }.value
     }
 
     private func mask(_ key: String) -> String {
         guard key.count > 4 else { return String(repeating: "\u{2022}", count: 32) }
         return String(repeating: "\u{2022}", count: 36) + key.suffix(4)
+    }
+
+    // MARK: - OpenRouter
+
+    private var openRouterSection: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.smMd) {
+            openRouterHeader
+            openRouterField
+            #if DEBUG
+            devBypassRow
+            #endif
+        }
+    }
+
+    #if DEBUG
+    private var devBypassRow: some View {
+        Toggle(isOn: $devBypassOR) {
+            Text("Bypass Keychain — store the key as plain text. Dev builds re-prompt Keychain on every rebuild; use this while testing.")
+                .font(.system(size: AppTheme.FontSize.sm))
+                .foregroundStyle(AppTheme.Text.tertiaryColor)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .onChange(of: devBypassOR) { _, enabled in
+            OpenRouterKeychain.devBypassEnabled = enabled
+            refresh()
+        }
+    }
+    #endif
+
+    private var openRouterHeader: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.xs) {
+            Text("OpenRouter API Key")
+                .font(.system(size: AppTheme.FontSize.md, weight: .medium))
+                .foregroundStyle(AppTheme.Text.primaryColor)
+
+            HStack(alignment: .firstTextBaseline, spacing: AppTheme.Spacing.sm) {
+                Text("Powers the AI chat with cheaper, vision-capable models. Stored in your macOS Keychain.")
+                    .font(.system(size: AppTheme.FontSize.sm))
+                    .foregroundStyle(AppTheme.Text.tertiaryColor)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button(action: { NSWorkspace.shared.open(openRouterConsoleURL, configuration: .init(), completionHandler: nil) }) {
+                    HStack(spacing: 2) {
+                        Text("Get OpenRouter API key")
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: AppTheme.FontSize.xs, weight: .semibold))
+                    }
+                    .font(.system(size: AppTheme.FontSize.sm))
+                    .foregroundStyle(AppTheme.Accent.primary)
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+            }
+        }
+    }
+
+    private var openRouterField: some View {
+        HStack(spacing: AppTheme.Spacing.sm) {
+            SecureField(hasORKey ? maskedORKey : "sk-or-...", text: $draftOR)
+                .textFieldStyle(.plain)
+                .focused($isORFocused)
+                .font(.system(size: AppTheme.FontSize.sm, design: .monospaced))
+                .foregroundStyle(AppTheme.Text.primaryColor)
+                .onSubmit(saveOR)
+                .padding(.horizontal, AppTheme.Spacing.md)
+                .padding(.vertical, AppTheme.Spacing.smMd)
+                .background(
+                    RoundedRectangle(cornerRadius: AppTheme.Radius.sm)
+                        .fill(Color.black.opacity(AppTheme.Opacity.muted))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: AppTheme.Radius.sm)
+                        .strokeBorder(
+                            isORFocused ? AppTheme.Border.primaryColor : AppTheme.Border.subtleColor,
+                            lineWidth: AppTheme.BorderWidth.thin
+                        )
+                )
+                .animation(.easeOut(duration: AppTheme.Anim.hover), value: isORFocused)
+
+            openRouterTrailingControl
+        }
+    }
+
+    @ViewBuilder
+    private var openRouterTrailingControl: some View {
+        let trimmed = draftOR.trimmingCharacters(in: .whitespaces)
+        if !trimmed.isEmpty {
+            Button("Save", action: saveOR)
+                .buttonStyle(.capsule(.prominent, size: .regular))
+                .controlSize(.large)
+        } else if hasORKey {
+            Button(action: removeOR) {
+                Image(systemName: "trash")
+                    .font(.system(size: AppTheme.FontSize.md))
+                    .foregroundStyle(AppTheme.Text.secondaryColor)
+                    .frame(width: AppTheme.IconSize.md, height: AppTheme.IconSize.md)
+            }
+            .buttonStyle(.capsule(.secondary, size: .regular))
+            .controlSize(.large)
+            .help("Remove API key")
+        }
+    }
+
+    private func saveOR() {
+        let key = draftOR.trimmingCharacters(in: .whitespaces)
+        guard !key.isEmpty else { return }
+        draftOR = ""
+        isORFocused = false
+        Task { @MainActor in
+            await Task.detached(priority: .userInitiated) {
+                OpenRouterKeychain.save(key)
+            }.value
+            refresh()
+        }
+    }
+
+    private func removeOR() {
+        draftOR = ""
+        Task { @MainActor in
+            await Task.detached(priority: .userInitiated) {
+                OpenRouterKeychain.delete()
+            }.value
+            refresh()
+        }
     }
 
     // MARK: - MCP server

@@ -8,13 +8,16 @@ struct ToolError: Error { let message: String; init(_ m: String) { self.message 
 final class ToolExecutor {
     private let editorProvider: () -> EditorViewModel?
     var editor: EditorViewModel? { editorProvider() }
+    private let openProjectHandler: ((String) async throws -> EditorViewModel)?
 
     init(editor: EditorViewModel) {
         self.editorProvider = { [weak editor] in editor }
+        self.openProjectHandler = nil
     }
 
-    init(editorProvider: @escaping () -> EditorViewModel?) {
+    init(editorProvider: @escaping () -> EditorViewModel?, openProject: ((String) async throws -> EditorViewModel)? = nil) {
         self.editorProvider = editorProvider
+        self.openProjectHandler = openProject
     }
 
     private var agentUndoStack: [String] = []
@@ -33,6 +36,7 @@ final class ToolExecutor {
         default:
             break
         }
+
 
         guard let editor else { return .error("Editor not available") }
         let before = editor.timelines
@@ -86,6 +90,7 @@ final class ToolExecutor {
         case .getTimeline:   return try getTimeline(editor, args)
         case .getMedia:      return try getMedia(editor, args)
         case .inspectMedia:  return try await inspectMedia(editor, args)
+        case .analyzeFootageQuality: return try await analyzeFootageQuality(editor, args)
         case .getTranscript: return try await getTranscript(editor, args)
         case .inspectTimeline: return try await inspectTimeline(editor, args)
         case .searchMedia:   return try await searchMedia(editor, args)
@@ -93,6 +98,7 @@ final class ToolExecutor {
         case .applyEffect:   return try applyEffect(editor, args)
         case .denoiseAudio:  return try denoiseAudio(editor, args)
         case .inspectColor:  return try await inspectColor(editor, args)
+        case .colorMatchFromReference: return try await colorMatchFromReference(editor, args)
         case .addClips:         return try addClips(editor, args)
         case .insertClips:      return try insertClips(editor, args)
         case .removeClips:      return try removeClips(editor, args)
@@ -116,8 +122,16 @@ final class ToolExecutor {
         case .generateAudio: return try await generateAudio(editor, args)
         case .upscaleMedia:  return try upscaleMedia(editor, args)
         case .importMedia:   return try await importMedia(editor, args)
+        case .importGDriveFolder: return try await importGDriveFolder(editor, args)
         case .listModels:    return listModels(args)
         case .organizeMedia: return try organizeMedia(editor, args)
+        case .analyzeAudioBeats: return try await analyzeAudioBeats(editor, args)
+        case .getReferenceGuidance: return try getReferenceGuidance(args)
+        case .classifyMoments: return try await classifyMoments(editor, args)
+        case .tagMoments: return try tagMoments(editor, args)
+        case .setStyleReference: return try setStyleReference(editor, args)
+        case .removeStyleReference: return try removeStyleReference(editor, args)
+        case .getStyleGuidance: return try await getStyleGuidance(editor, args)
         case .sendFeedback:  return try await sendFeedback(editor, args)
         case .setProjectSettings: return try setProjectSettings(editor, args)
         case .createTimeline:     return try createTimeline(editor, args)
@@ -125,6 +139,7 @@ final class ToolExecutor {
         case .readSkill:     return readSkill(args)
         case .getProjects, .openProject, .newProject, .closeProject:
             return await runProjectTool(tool, args)
+        case .importFont:         return try importFont(args)
         }
     }
 

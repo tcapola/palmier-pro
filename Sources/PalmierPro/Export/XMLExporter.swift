@@ -519,6 +519,9 @@ enum XMLExporter {
         /// Drops unresolvable clips so track builders and `<link>` indices agree.
         private func sortEmittable(_ track: Track) -> [Clip] {
             track.clips
+                // Adjustment layers only carry color/effects, which XMEML export doesn't
+                // transport; the export UI warns via FCPXMLExporter.unsupportedAdjustmentCount.
+                .filter { $0.mediaType != .adjustment }
                 .filter { clip in
                     // A frozen carrier trimmed past the child's current length would emit out < in.
                     clip.sourceClipType == .sequence

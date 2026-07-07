@@ -5,39 +5,14 @@ struct AgentPanelView: View {
 
     private static let starterPrompts: [AgentStarterPrompt] = [
         AgentStarterPrompt(
-            title: "Generate an AI video",
+            title: "Create me a wedding highlight video",
             systemImage: "sparkles",
-            prompt: "Generate an AI video of "
+            prompt: "Create a wedding highlight video from the footage and music already in my project. Read the malay-wedding-editing skill first, classify the moments on-device, skip test/junk shots, then cut a cinematic highlight lasting 1 minute to 1 minute 20 seconds, synced to the music beats. Start the video with the music already at its climax: analyze_audio_beats returns climaxSeconds/climaxFrame — trim the music clip so playback opens there (or on the downbeat just before it), and put the strongest visual moment over that opening. Feature the akad nikah and salam original audio, keep the music ducked under them, grade it warm, and add a simple title. Use what's already imported — don't ask me where the footage or song is."
         ),
         AgentStarterPrompt(
-            title: "Generate B-roll",
-            systemImage: "film",
-            prompt: "Generate B-roll for my timeline. Inspect the current edit, identify sections that would benefit from cutaways, generate suitable B-roll, and place it where it supports the story."
-        ),
-        AgentStarterPrompt(
-            title: "Create a letterbox opening",
-            systemImage: "camera.aperture",
-            prompt: "Create a cinematic opening for my timeline. Use the first visual clip, animate a subtle letterbox matte with top and bottom crop keyframes, starting from crop to uncrop,and keep the motion restrained and polished."
-        ),
-        AgentStarterPrompt(
-            title: "Add captions to my timeline",
-            systemImage: "captions.bubble",
-            prompt: "Add captions to my timeline. Transcribe spoken audio in timeline clips, build readable caption phrases on word boundaries, and place them as text clips aligned to the edit."
-        ),
-        AgentStarterPrompt(
-            title: "Create a voiceover",
-            systemImage: "waveform",
-            prompt: "Create a voiceover for my timeline. Draft concise narration for the current edit, generate the voiceover, and add it to an audio track aligned with the timeline."
-        ),
-        AgentStarterPrompt(
-            title: "Generate music and sync to my timeline",
-            systemImage: "music.note",
-            prompt: "Score my timeline with music. Inspect the edit's mood and pacing, generate music for the full timeline, and place it on an audio track aligned to the edit."
-        ),
-        AgentStarterPrompt(
-            title: "Organize my media into structured folders",
-            systemImage: "folder",
-            prompt: "Organize my media into structured folders. Review all assets, create clearly named folders by role, scene, or type, move assets into them, and rename generic files when useful. Don't delete anything or change the timeline."
+            title: "Create me a full wedding video",
+            systemImage: "film.stack",
+            prompt: "Create a full-length wedding video from the footage and music already in my project. Read the malay-wedding-editing skill first, classify the moments on-device, skip test/junk shots, then assemble the whole ceremony in canonical order (persiapan, ketibaan, akad nikah, salam, bersanding, kenduri). Keep the important moments and their original audio (akad vows, salam, doa) intact, use music as a bed under montage sections, and grade it warm. Use what's already imported — don't ask me where the footage or song is."
         ),
     ]
 
@@ -138,35 +113,31 @@ struct AgentPanelView: View {
 
     @ViewBuilder
     private var modelPicker: some View {
-        if service.hasApiKey {
-            Menu {
-                ForEach(service.availableModels, id: \.self) { m in
-                    Button(m.displayName) { service.model = m }
-                }
-            } label: {
-                HStack(spacing: AppTheme.Spacing.xs) {
-                    Text(service.effectiveModel.displayName)
-                        .font(.system(size: AppTheme.FontSize.xs, weight: .medium))
-                        .foregroundStyle(AppTheme.Text.secondaryColor)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: AppTheme.FontSize.micro, weight: .semibold))
-                        .foregroundStyle(AppTheme.Text.tertiaryColor)
+        Menu {
+            ForEach(AgentProviderMode.allCases, id: \.self) { mode in
+                Button {
+                    service.providerMode = mode
+                } label: {
+                    if service.providerMode == mode {
+                        Label(mode.displayName, systemImage: "checkmark")
+                    } else {
+                        Text(mode.displayName)
+                    }
                 }
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
+        } label: {
+            HStack(spacing: AppTheme.Spacing.xs) {
+                Text(service.providerMode.displayName)
+                    .font(.system(size: AppTheme.FontSize.xs, weight: .medium))
+                    .foregroundStyle(AppTheme.Text.secondaryColor)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: AppTheme.FontSize.micro, weight: .semibold))
+                    .foregroundStyle(AppTheme.Text.tertiaryColor)
+            }
         }
-    }
-
-    @ViewBuilder
-    private var byokIndicator: some View {
-        if service.hasApiKey {
-            Text("using API key")
-                .font(.system(size: AppTheme.FontSize.xs).italic())
-                .foregroundStyle(AppTheme.Text.tertiaryColor)
-                .help("Streaming through your Anthropic API key (BYOK)")
-        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
     }
 
     private var toolResults: [String: ToolRunResult] {
@@ -318,31 +289,47 @@ struct AgentPanelView: View {
     @ViewBuilder
     private var missingKeyState: some View {
         let account = AccountService.shared
-        VStack(spacing: AppTheme.Spacing.mdLg) {
-            Button {
-                missingKeyPrimaryAction(account: account)
-            } label: {
-                Label(missingKeyPrimaryLabel(account: account), systemImage: missingKeyPrimaryIcon(account: account))
-                    .font(.system(size: AppTheme.FontSize.mdLg, weight: .semibold))
-            }
-            .buttonStyle(.capsule(.prominent, size: .regular))
+        if editor.agentService.keychainReadBlocked {
+            VStack(spacing: AppTheme.Spacing.xs) {
+                Text("Keychain is blocking the saved API key. Allow access in the Keychain dialog, or re-enter the key.")
+                    .foregroundStyle(AppTheme.Text.tertiaryColor)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
 
-            if !account.isSignedIn {
-                Text("First-time sign-ups only")
-                    .font(.system(size: AppTheme.FontSize.sm))
-                    .foregroundStyle(AppTheme.Text.mutedColor)
+                Button(action: { SettingsWindowController.shared.show(tab: .agent) }) {
+                    Text("Open API key settings")
+                        .underline()
+                        .foregroundStyle(AppTheme.Accent.primary)
+                }
+                .buttonStyle(.plain)
             }
+        } else {
+            VStack(spacing: AppTheme.Spacing.mdLg) {
+                Button {
+                    missingKeyPrimaryAction(account: account)
+                } label: {
+                    Label(missingKeyPrimaryLabel(account: account), systemImage: missingKeyPrimaryIcon(account: account))
+                        .font(.system(size: AppTheme.FontSize.mdLg, weight: .semibold))
+                }
+                .buttonStyle(.capsule(.prominent, size: .regular))
 
-            Button(action: { SettingsWindowController.shared.show(tab: .agent) }) {
-                Text("or use your own Anthropic key")
-                    .underline()
-                    .foregroundStyle(AppTheme.Text.secondaryColor)
-                    .padding(.horizontal, AppTheme.Spacing.sm)
-                    .padding(.vertical, AppTheme.Spacing.xxs)
+                if !account.isSignedIn {
+                    Text("First-time sign-ups only")
+                        .font(.system(size: AppTheme.FontSize.sm))
+                        .foregroundStyle(AppTheme.Text.mutedColor)
+                }
+
+                Button(action: { SettingsWindowController.shared.show(tab: .agent) }) {
+                    Text("or use your own Anthropic key")
+                        .underline()
+                        .foregroundStyle(AppTheme.Text.secondaryColor)
+                        .padding(.horizontal, AppTheme.Spacing.sm)
+                        .padding(.vertical, AppTheme.Spacing.xxs)
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: AppTheme.FontSize.smMd, weight: .medium))
+                .hoverHighlight(cornerRadius: AppTheme.Radius.sm)
             }
-            .buttonStyle(.plain)
-            .font(.system(size: AppTheme.FontSize.smMd, weight: .medium))
-            .hoverHighlight(cornerRadius: AppTheme.Radius.sm)
         }
     }
 
@@ -393,7 +380,6 @@ struct AgentPanelView: View {
                 onCancel: { service.cancel() }
             ) {
                 modelPicker
-                byokIndicator
             }
         }
         .padding(.horizontal, AppTheme.Spacing.mdLg)

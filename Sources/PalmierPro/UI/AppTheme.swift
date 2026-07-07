@@ -178,6 +178,7 @@ enum AppTheme {
         static let image = NSColor(red: 0xB7/255.0, green: 0x2D/255.0, blue: 0xD2/255.0, alpha: 1)
         static let text = NSColor(red: 0xB7/255.0, green: 0x2D/255.0, blue: 0xD2/255.0, alpha: 1)
         static let lottie = NSColor(red: 0xE0/255.0, green: 0xA8/255.0, blue: 0x00/255.0, alpha: 1)
+        static let adjustment = NSColor(red: 0xFF/255.0, green: 0x88/255.0, blue: 0x00/255.0, alpha: 1)
         static let sequence = NSColor(red: 0x2D/255.0, green: 0x9D/255.0, blue: 0x78/255.0, alpha: 1)
     }
 
@@ -279,6 +280,7 @@ enum AppTheme {
         static let homeMin = NSSize(width: 760, height: 480)
         static let projectMin = NSSize(width: 960, height: 600)
         static let projectTitlebarTrailingWidth: CGFloat = 280
+        static let projectTitlebarLeadingWidth: CGFloat = 220
         static let settingsDefault = NSSize(width: 1200, height: 900)
         static let settingsMin = NSSize(width: 860, height: 640)
     }
@@ -369,6 +371,7 @@ extension ClipType {
         case .image: AppTheme.TrackColor.image
         case .text: AppTheme.TrackColor.text
         case .lottie: AppTheme.TrackColor.lottie
+        case .adjustment: AppTheme.TrackColor.adjustment
         case .sequence: AppTheme.TrackColor.sequence
         }
     }

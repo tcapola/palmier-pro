@@ -6,12 +6,13 @@ struct MediaPanelView: View {
     @State private var hoveredTab: PanelTab?
 
     enum PanelTab: String, CaseIterable {
-        case media = "Media", captions = "Captions", audio = "Audio"
+        case media = "Media", captions = "Captions", audio = "Audio", fonts = "Fonts"
         var icon: String {
             switch self {
             case .media: "folder"
             case .captions: "captions.bubble"
             case .audio: "waveform"
+            case .fonts: "textformat"
             }
         }
     }
@@ -26,6 +27,7 @@ struct MediaPanelView: View {
                 case .media: MediaTab()
                 case .captions: CaptionTab()
                 case .audio: AudioPanelTab()
+                case .fonts: FontsTab()
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

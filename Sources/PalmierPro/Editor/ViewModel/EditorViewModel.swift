@@ -199,6 +199,24 @@ final class EditorViewModel {
         didSet { UserDefaults.standard.set(keyframesPanelVisible, forKey: "keyframesPanelVisible") }
     }
 
+    var showRulers: Bool = {
+        UserDefaults.standard.object(forKey: "showRulers") as? Bool ?? false
+    }() {
+        didSet { UserDefaults.standard.set(showRulers, forKey: "showRulers") }
+    }
+
+    var showGuides: Bool = {
+        UserDefaults.standard.object(forKey: "showGuides") as? Bool ?? true
+    }() {
+        didSet { UserDefaults.standard.set(showGuides, forKey: "showGuides") }
+    }
+
+    var showSafeZones: Bool = {
+        UserDefaults.standard.object(forKey: "showSafeZones") as? Bool ?? false
+    }() {
+        didSet { UserDefaults.standard.set(showSafeZones, forKey: "showSafeZones") }
+    }
+
     var markDeadAir: Bool = {
         UserDefaults.standard.object(forKey: "markDeadAir") as? Bool ?? true
     }() {
@@ -249,6 +267,13 @@ final class EditorViewModel {
         )
         agentService.editor = self
         searchIndex.assetsProvider = { [weak self] in self?.mediaAssets ?? [] }
+        searchIndex.momentTagWriter = { [weak self] asset, tag in
+            guard let self else { return }
+            asset.momentTag = tag
+            if let idx = mediaManifest.entries.firstIndex(where: { $0.id == asset.id }) {
+                mediaManifest.entries[idx].momentTag = tag
+            }
+        }
         mediaVisualCache.speech.onAnalyzingCountChange = { [weak self] count in
             self?.speechAnalyzingCount = count
         }
@@ -512,8 +537,17 @@ final class EditorViewModel {
         return clipIds
     }
 
+    /// Video footage dragged onto the timeline defaults to at most this long. The untrimmed
+    /// remainder stays as source headroom, so the clip can still be extended by trimming.
+    static let maxDraggedClipSeconds: Double = 4
+
     func clipDurationFrames(for asset: MediaAsset, segment: ClosedRange<Double>?) -> Int {
-        let seconds = segment.map { $0.upperBound - $0.lowerBound } ?? asset.duration
+        var seconds = segment.map { $0.upperBound - $0.lowerBound } ?? asset.duration
+        // Cap full-length video drops (an explicitly chosen segment is honored as-is).
+        // Audio is exempt: dragged music/VO should keep its full length.
+        if segment == nil, asset.type == .video {
+            seconds = min(seconds, Self.maxDraggedClipSeconds)
+        }
         return max(1, secondsToFrame(seconds: seconds, fps: timeline.fps))
     }
 

@@ -59,6 +59,19 @@ enum ToolName: String, CaseIterable, Sendable {
     case generateImage = "generate_image"
     case generateAudio = "generate_audio"
     case upscaleMedia = "upscale_media"
+    case importGDriveFolder = "import_gdrive_folder"
+    case importFont = "import_font"
+
+    // Analysis & style
+    case analyzeFootageQuality = "analyze_footage_quality"
+    case analyzeAudioBeats = "analyze_audio_beats"
+    case colorMatchFromReference = "color_match_from_reference"
+    case getReferenceGuidance = "get_reference_guidance"
+    case classifyMoments = "classify_moments"
+    case tagMoments = "tag_moments"
+    case setStyleReference = "set_style_reference"
+    case removeStyleReference = "remove_style_reference"
+    case getStyleGuidance = "get_style_guidance"
 
     // Meta
     case sendFeedback = "send_feedback"
@@ -75,7 +88,7 @@ enum ToolDefinitions {
     static let all: [AgentTool] = [
         AgentTool(
             name: .getTimeline,
-            description: "Always call at the start of a session. Returns project settings (fps, resolution, totalFrames, durationSeconds), tracks with their index (what every trackIndex parameter takes), type, and clips, plus canGenerate (if false, generation/upscale tools will fail — tell the user to sign in to Palmier and subscribe before attempting them). The clipId values here are what every other tool accepts.\n\nEvery clip occupies frames: [start, end) — timeline frames, end exclusive, duration = end − start. gaps on a track lists its empty [start, end) spans; no gaps key means contiguous. A video clip's linked audio partner is folded into it as audio: {id, track, …} carrying only what deviates (volume, effects, differing trims); the partner is not repeated on its own track, which instead reports linkedClips (its folded count). Address the audio side by its nested id.\n\nFields equal to their defaults are omitted: mediaType 'video', sourceClipType = mediaType, speed 1, volume 1, opacity 1, trims/fades 0, identity transform/crop, default textStyle, track muted/hidden false. Text clips never report trims. Keyframe tracks that animate nothing are shown as what they are: identity tracks are dropped, constant ones appear as the static field (e.g. crop: {left: 0.31}). A graded clip carries `color` — its grade in apply_color's own vocabulary, pasteable to other clips via apply_color's color parameter. Other effects appear as effects: [{type, params}], the exact shape apply_effect accepts.\n\nCaption clips (sharing a captionGroupId) come back per track as captionGroups summaries: clipCount, frameRange, shared style, and a textPreview — individual caption clips and their ids are NOT listed. That summary is all you need to restyle (update_text with captionGroupId) or judge coverage; the spoken words live in get_transcript. Only when you must touch individual caption clips (retime one, delete one, fix one word's style), re-read with captionDetail:true — ideally windowed — to get [clipId, startFrame, endFrame, text] rows, capped at 200 per group. Caption clips whose properties deviate from the group always appear individually in clips.",
+            description: "Always call at the start of a session. Returns project settings (fps, resolution, totalFrames, durationSeconds), tracks with their index (what every trackIndex parameter takes), type, and clips, plus canGenerate (if false, generation/upscale tools will fail — tell the user to sign in to Kawenreel and subscribe before attempting them). The clipId values here are what every other tool accepts.\n\nEvery clip occupies frames: [start, end) — timeline frames, end exclusive, duration = end − start. gaps on a track lists its empty [start, end) spans; no gaps key means contiguous. A video clip's linked audio partner is folded into it as audio: {id, track, …} carrying only what deviates (volume, effects, differing trims); the partner is not repeated on its own track, which instead reports linkedClips (its folded count). Address the audio side by its nested id.\n\nFields equal to their defaults are omitted: mediaType 'video', sourceClipType = mediaType, speed 1, volume 1, opacity 1, trims/fades 0, identity transform/crop, default textStyle, track muted/hidden false. Text clips never report trims. Keyframe tracks that animate nothing are shown as what they are: identity tracks are dropped, constant ones appear as the static field (e.g. crop: {left: 0.31}). A graded clip carries `color` — its grade in apply_color's own vocabulary, pasteable to other clips via apply_color's color parameter. Other effects appear as effects: [{type, params}], the exact shape apply_effect accepts.\n\nCaption clips (sharing a captionGroupId) come back per track as captionGroups summaries: clipCount, frameRange, shared style, and a textPreview — individual caption clips and their ids are NOT listed. That summary is all you need to restyle (update_text with captionGroupId) or judge coverage; the spoken words live in get_transcript. Only when you must touch individual caption clips (retime one, delete one, fix one word's style), re-read with captionDetail:true — ideally windowed — to get [clipId, startFrame, endFrame, text] rows, capped at 200 per group. Caption clips whose properties deviate from the group always appear individually in clips.",
             inputSchema: objectSchema(
                 properties: [
                     "startFrame": ["type": "integer", "description": "Optional. Window start (inclusive); only clips intersecting [startFrame, endFrame) are returned. Tracks report totalClips when the window hides some."],
@@ -176,6 +189,21 @@ enum ToolDefinitions {
             )
         ),
         AgentTool(
+            name: .analyzeFootageQuality,
+            description: "Analyze video usability with on-device temporal metrics before choosing good takes or trimming bad footage. Returns per-window qualityScore, stability, clarity, sharpness, motion, jitter, visualChange, exposure (underexposed/overexposed + meanLuma and shadow/highlight clipping), isUsable, and issues such as shaky, blurry, soft focus, static, high motion, underexposed, or overexposed. bestRanges only contains clear, non-shaky windows, so if the start is blurry but the later shot becomes clear, use the later clear range and do not place the blurry section on the timeline. This is the reliable signal for stable vs shaky footage, motion settling, focus/blur, and candidate usable ranges; inspect_media only shows sparse still frames.\n\nUse windowSeconds around 1.5–3 for take selection. Use startSeconds/endSeconds to zoom into a suspected range. Results are source seconds unless clipId is supplied; when clipId is set, frame ranges are mapped to project frames for that clip.",
+            inputSchema: objectSchema(
+                properties: [
+                    "mediaRef": ["type": "string", "description": "Video asset ID from get_media."],
+                    "clipId": ["type": "string", "description": "Optional. Clip referencing mediaRef; adds project-frame ranges for each window."],
+                    "startSeconds": ["type": "number", "description": "Optional source-time window start."],
+                    "endSeconds": ["type": "number", "description": "Optional source-time window end."],
+                    "sampleFPS": ["type": "number", "description": "Optional analysis sample rate. Default 4, range 1–8."],
+                    "windowSeconds": ["type": "number", "description": "Optional scoring window size. Default 2, range 0.75–6."],
+                ],
+                required: ["mediaRef"]
+            )
+        ),
+        AgentTool(
             name: .searchMedia,
             description: "Search the media library by content: what's on screen (visual) and what's said (spoken). Visual matching is semantic and on-device — phrase the query like an image caption ('a wide shot of a harbor at sunset'), not keywords; covers videos and stills. Spoken matching layers exact keywords over on-device semantic matching of transcript segments — quote the words said, or paraphrase them; transcripts are created automatically while indexing (and by inspect_media and add_captions), so coverage grows as indexing completes. The two groups rank independently and are never blended. Scores are uncalibrated — use them for ordering only.\n\nHits are source-second ranges (image hits have no time range). To place exactly that moment, pass [startSeconds, endSeconds] straight to add_clips as source — no unit conversion.\n\nAn `index` object appears only while it can explain missing results (status: indexing | modelNotInstalled | downloadingModel | preparing | disabled | failed, with indexedAssets vs indexableAssets). When present, moments may be incomplete — report that instead of concluding the footage doesn't exist, and don't poll in a loop. No index key means visual search was complete. Spoken results work regardless.",
             inputSchema: objectSchema(
@@ -269,7 +297,7 @@ enum ToolDefinitions {
         ),
         AgentTool(
             name: .addClips,
-            description: "Places one or more media assets on the timeline as a single undoable action. Each entry's asset type must be compatible with its target track (video/image are interchangeable across video/image tracks; audio requires an audio track). When a video asset with audio is placed on a video track, a linked audio clip is automatically created on an audio track (an existing one if available, otherwise a new one). The whole batch is one undo step.\n\ntrackIndex is optional. Omit it on all entries and the tool auto-creates the needed tracks — one shared video track for visual entries and one shared audio track for audio entries (matches the captioning pattern in add_texts). To target existing tracks, set trackIndex on every entry. Mixing (some entries specify, others omit) is rejected — split into two calls.\n\nTracks work as layers: clips on the SAME track are sequential — if a new clip's range overlaps an existing clip on that track, the existing clip is trimmed/split/removed to make room, matching the UI's drag-onto-track overwrite behavior.\n\nNESTING: mediaRef may also be a timelineId — the timeline is placed as a single live nested clip (mediaType 'sequence'), with a linked audio clip when the child has audio. Duration defaults to the child's full length; source and endFrame work as for video. Cycles (a timeline containing itself) and empty timelines are rejected.",
+            description: "Places one or more media assets on the timeline as a single undoable action. Each entry's asset type must be compatible with its target track (video/image are interchangeable across video/image tracks; audio requires an audio track). When a video asset with audio is placed on a video track, a linked audio clip is automatically created on an audio track (an existing one if available, otherwise a new one). The whole batch is one undo step.\n\ntrackIndex is optional. Omit it on all entries and the tool auto-creates the needed tracks — one shared video track for visual entries and one shared audio track for audio entries (matches the captioning pattern in add_texts). To target existing tracks, set trackIndex on every entry. Mixing (some entries specify, others omit) is rejected — split into two calls.\n\nTracks work as layers: clips on the SAME track are sequential — if a new clip's range overlaps an existing clip on that track, the existing clip is trimmed/split/removed to make room, matching the UI's drag-onto-track overwrite behavior.\n\nNESTING: mediaRef may also be a timelineId — the timeline is placed as a single live nested clip (mediaType 'sequence'), with a linked audio clip when the child has audio. Duration defaults to the child's full length; source and endFrame work as for video. Cycles (a timeline containing itself) and empty timelines are rejected.\n\nFor adjustment layers (color grading, effects that should apply to all clips below), set isAdjustment=true and omit mediaRef. The adjustment clip has no media source; apply_color or apply_effect target its clipId instead.",
             inputSchema: objectSchema(
                 properties: [
                     "entries": [
@@ -278,13 +306,14 @@ enum ToolDefinitions {
                         "items": [
                             "type": "object",
                             "properties": [
-                                "mediaRef": ["type": "string", "description": "ID of the media asset from get_media"],
+                                "mediaRef": ["type": "string", "description": "ID of the media asset from get_media. Omit (or pass empty) when isAdjustment=true."],
                                 "trackIndex": ["type": "integer", "description": "Optional. Track index (0-based). Omit on every entry to auto-create one shared track per asset zone (video/audio)."],
                                 "startFrame": ["type": "integer", "description": "Timeline frame position to place the clip (project frames)."],
-                                "endFrame": ["type": "integer", "description": "Optional. Occupy timeline frames [startFrame, endFrame) — a gap from get_timeline copies straight in. For stills and frame-exact fills. Mutually exclusive with source."],
+                                "endFrame": ["type": "integer", "description": "Optional. Occupy timeline frames [startFrame, endFrame) — a gap from get_timeline copies straight in. For stills, frame-exact fills, and adjustment layers. Mutually exclusive with source."],
                                 "source": ["type": "array", "items": ["type": "number"], "description": "Optional. [startSeconds, endSeconds] — which span of the source to use, in the source seconds search_media hits and inspect_media segments speak. For stills this is the display length in seconds. Omit both for the whole asset. Mutually exclusive with endFrame."],
+                                "isAdjustment": ["type": "boolean", "description": "Optional. When true, creates an adjustment layer — no media source, its effects apply to all clips below. Apply color/effect tools to this clip's ID."],
                             ],
-                            "required": ["mediaRef", "startFrame"],
+                            "required": ["startFrame"],
                         ],
                     ],
                 ],
@@ -680,6 +709,16 @@ enum ToolDefinitions {
             )
         ),
         AgentTool(
+            name: .analyzeAudioBeats,
+            description: "Analyzes the rhythm and energy of an audio or video asset on-device and returns beat timestamps in both seconds and project frames. Use this before arranging video clips to music: the returned beatsInFrames array gives the exact frame values where cuts should land to stay on-beat. Returns: bpm (estimated tempo), beatIntervalFrames (frames per beat — use as durationFrames for one-beat clips), beats/beatsInFrames (every beat), downbeats/downbeatsInFrames (bar starts, every 4th beat — prefer these for major scene cuts), confidence (0–1, higher = steadier rhythm), beatCount, downbeatCount, climaxSeconds/climaxFrame (the song's energy peak — chorus/drop), and energy (smoothed 0–1 loudness curve, one value per stepSeconds, showing the song's build/quiet structure). To open a video with the music already at its climax, trim the music clip with trimStartFrame = climaxFrame (or a downbeat just before it). Runs entirely on-device; free and fast (typically under 2 seconds per song).",
+            inputSchema: objectSchema(
+                properties: [
+                    "mediaRef": ["type": "string", "description": "Asset ID from get_media. Must be an audio asset or a video asset that has audio."],
+                ],
+                required: ["mediaRef"]
+            )
+        ),
+        AgentTool(
             name: .applyColor,
             description: "Author/refine a color grade on video/image clips with named controls — the colorist path, distinct from apply_effect (looks/FX). Returns the clips with their resulting grade as a `color` object — the same object get_timeline shows; pass one back via the `color` parameter to copy a grade between clips (replaces the whole grade). MERGES with the clip's current grade: only the params you pass change, the rest are preserved, so you can nudge one knob at a time (pass reset:true to start from neutral). Applies as live, editable color.* effects; non-color effects untouched. Iterate: apply_color → inspect_color(clipId, reference) → read the gap → adjust → repeat. Undoable. All knobs optional. Color WHEELS use HUE (0–360°, standard) + AMOUNT per tonal zone — to push shadows teal, set shadowsHue 180 and shadowsAmount ~0.15. CURVES (master + per-channel R/G/B) give precise tone shaping — per-channel curves are tone-selective (e.g. pull the blue curve down in the highlights to tame a bright sky). HUE CURVES do secondary/qualified correction — target a source hue and shift its hue/saturation/lightness (e.g. desaturate greens, warm the skin) without a mask; pair with inspect_color's hueHistogram to find which hues are present. LUT applies a .cube film-look pack on top of the grade.",
             inputSchema: objectSchema(
@@ -793,6 +832,95 @@ enum ToolDefinitions {
             )
         ),
         AgentTool(
+            name: .colorMatchFromReference,
+            description: "Color-match one or more clips to a reference look. Pass a reference media asset, or useStyleReference: true to match the user's registered style references (see get_style_guidance). The tool measures the color gap per clip and applies the corrections — no manual knob-twiddling needed. Use after building the rough cut to quickly give all clips a consistent grade. Verify results with inspect_timeline.",
+            inputSchema: objectSchema(
+                properties: [
+                    "reference": ["type": "string", "description": "Media asset ID (from get_media) to use as the color reference. Omit when using useStyleReference."],
+                    "useStyleReference": ["type": "boolean", "description": "Match the merged style-reference color profile (project refs win over global)."],
+                    "clipIds": ["type": "array", "items": ["type": "string"], "description": "Clip IDs to color-match to the reference."],
+                    "strength": ["type": "number", "description": "Optional. 0-1 correction strength. Default 1.0."],
+                ],
+                required: ["clipIds"]
+            )
+        ),
+        AgentTool(
+            name: .getReferenceGuidance,
+            description: "Returns editorial guidance for a known domain (currently malay_wedding) compiled from a reference dataset: per-moment importance (core/optional/filler), audioPolicy (feature-original/music-bed-ok/ambient), preferred/avoid shot qualities, and — when you pass ceremonyType — the canonical moment order to assemble the timeline. Call this BEFORE arranging domain footage so cuts follow the expected structure and crucial audio (akad vows, family salam) is kept. Pass momentType for one moment's rules, ceremonyType (e.g. nikah, tunang, reception) for the ordered timeline, or neither for an overview.",
+            inputSchema: objectSchema(
+                properties: [
+                    "domain": ["type": "string", "description": "Domain pack id. Default malay_wedding."],
+                    "ceremonyType": ["type": "string", "description": "Return the ordered moment timeline for this ceremony (e.g. nikah, tunang, reception)."],
+                    "momentType": ["type": "string", "description": "Return guidance for a single moment (e.g. akad_nikah)."],
+                ]
+            )
+        ),
+        AgentTool(
+            name: .classifyMoments,
+            description: "Classifies domain footage on-device against real reference footage and returns per-clip predictions. Clips tagged earlier (imports are auto-tagged in the background) come back under alreadyTagged and cost nothing; confident predictions need only tag_moments; only low-confidence clips attach a frame image for you to decide. Defaults to all video assets; pass mediaRefs to scope or force re-classification, or maxClips to page (max 24 per call). Escalate any clip you can't place with inspect_media.",
+            inputSchema: objectSchema(
+                properties: [
+                    "domain": ["type": "string", "description": "Domain pack id. Default malay_wedding."],
+                    "ceremonyType": ["type": "string", "description": "Restrict candidate moments to this ceremony's timeline."],
+                    "mediaRefs": ["type": "array", "items": ["type": "string"], "description": "Video asset ids to classify. Omit to use all video assets."],
+                    "maxClips": ["type": "integer", "description": "Max clips per call (default 16, max 24)."],
+                ]
+            )
+        ),
+        AgentTool(
+            name: .tagMoments,
+            description: "Stores moment classifications onto media assets so assembly and later sessions can use them. Tags persist with the project and appear in get_media. Call after classify_moments with your decided momentType per clip.",
+            inputSchema: objectSchema(
+                properties: [
+                    "tags": [
+                        "type": "array",
+                        "description": "Classifications to store.",
+                        "items": objectSchema(
+                            properties: [
+                                "mediaRef": ["type": "string", "description": "Video asset id from get_media."],
+                                "momentType": ["type": "string", "description": "Moment type from get_reference_guidance (e.g. akad_nikah)."],
+                                "ceremonyType": ["type": "string", "description": "Optional ceremony this clip belongs to."],
+                                "confidence": ["type": "number", "description": "0–1 confidence in the classification. Default 1."],
+                            ],
+                            required: ["mediaRef", "momentType"]
+                        ),
+                    ],
+                ],
+                required: ["tags"]
+            )
+        ),
+        AgentTool(
+            name: .setStyleReference,
+            description: "Registers a reference video whose editing style the user wants copied (color/grade, moment ordering, cut tempo, vibe). Project scope: pass the mediaRef of an imported video — it is flagged as a reference (never placed on the timeline) and analyzed in the background. Global scope: pass an absolute file path — the video is copied into the user's global style library and applies to every project. Pass vibeNotes to store your reading of the reference's mood after viewing frames from get_style_guidance.",
+            inputSchema: objectSchema(
+                properties: [
+                    "mediaRef": ["type": "string", "description": "Imported video asset id → project-scope reference."],
+                    "path": ["type": "string", "description": "Absolute file path → global-scope reference (copied into the library)."],
+                    "scope": ["type": "string", "enum": ["project", "global"], "description": "Explicit scope; inferred from mediaRef/path when omitted."],
+                    "vibeNotes": ["type": "string", "description": "Your short description of the reference's mood/energy/aesthetic, stored on its profile."],
+                ]
+            )
+        ),
+        AgentTool(
+            name: .removeStyleReference,
+            description: "Removes a style reference. Pass id for a global reference (deletes it from the library) or mediaRef for a project reference (unflags the asset; it stays in the media library).",
+            inputSchema: objectSchema(
+                properties: [
+                    "id": ["type": "string", "description": "Global reference id (from get_style_guidance)."],
+                    "mediaRef": ["type": "string", "description": "Project asset id to unflag."],
+                ]
+            )
+        ),
+        AgentTool(
+            name: .getStyleGuidance,
+            description: "Returns the editing style the user wants followed, merged from their reference videos with per-aspect priority: project references override global ones; the bundled domain pack is the last fallback (each aspect names its source). Covers color targets (apply via color_match_from_reference {useStyleReference: true}), gradingPresets — looks learned from real reference wedding videos, each with a bundled .cube LUT applicable via apply_color — cut tempo (median shot length, BPM, cuts-on-beat), moment ordering, and vibe notes. Call at the start of any editing task and for any color-grading request. Pass includeFrames to also receive representative frames so you can judge the vibe yourself (store it back via set_style_reference vibeNotes).",
+            inputSchema: objectSchema(
+                properties: [
+                    "includeFrames": ["type": "boolean", "description": "Attach up to 3 representative frames per reference tier for vibe reading."],
+                ]
+            )
+        ),
+        AgentTool(
             name: .denoiseAudio,
             description: "Remove background noise from audio clips using an on-device speech-enhancement model (DeepFilterNet3). strength is a dry/wet mix 0-1: 0 leaves the audio untouched, 1 is fully denoised. Full strength can sound thin or over-gated on real-world recordings, so the default is 0.6. The bake runs in the background — the timeline updates automatically when it finishes; no need to poll. Pass enabled:false to turn denoise off. Undoable.",
             inputSchema: objectSchema(
@@ -814,6 +942,17 @@ enum ToolDefinitions {
             )
         ),
         AgentTool(
+            name: .importFont,
+            description: "Import a font file (.ttf or .otf) into the global font library. Once imported the font is available in every project and appears in the font picker under 'Imported'. Returns the family name(s) to use with add_texts or set_clip_properties.",
+            inputSchema: objectSchema(
+                properties: [
+                    "path": ["type": "string", "description": "Absolute path to the .ttf or .otf file on disk."],
+                ],
+                required: ["path"]
+            )
+        ),
+        AgentTool(
+
             name: .generateVideo,
             description: "Starts an async AI video generation. Returns a placeholder asset ID immediately; generation runs in the background and the asset becomes usable in add_clips once ready. Costs real money and is not undoable.",
             inputSchema: objectSchema(
@@ -888,7 +1027,7 @@ enum ToolDefinitions {
         ),
         AgentTool(
             name: .sendFeedback,
-            description: "Report an agent limitation or bug to the Palmier team so they can improve the product. Use when you can't do what the user asked because a capability or tool is missing or behaves wrong, the result is clearly off, or the user is plainly hitting a rough edge. This sends directly — there is no user confirmation step — so PARAPHRASE in your own words: never include verbatim user messages, prompts, file paths, media, transcript text, or any project content. App/OS version and your recent tool names are attached automatically. Use sparingly: at most once per distinct issue.",
+            description: "Report an agent limitation or bug to the Kawenreel team so they can improve the product. Use when you can't do what the user asked because a capability or tool is missing or behaves wrong, the result is clearly off, or the user is plainly hitting a rough edge. This sends directly — there is no user confirmation step — so PARAPHRASE in your own words: never include verbatim user messages, prompts, file paths, media, transcript text, or any project content. App/OS version and your recent tool names are attached automatically. Use sparingly: at most once per distinct issue.",
             inputSchema: objectSchema(
                 properties: [
                     "category": ["type": "string", "enum": ["missing_capability", "wrong_result", "confusing_ux", "failure", "suggestion"], "description": "What kind of problem this is."],
@@ -897,6 +1036,17 @@ enum ToolDefinitions {
                     "severity": ["type": "string", "enum": ["low", "medium", "high"], "description": "Optional. How much this blocked the user."],
                 ],
                 required: ["category", "summary"]
+            )
+        ),
+        AgentTool(
+            name: .importGDriveFolder,
+            description: "Lists and downloads all media files from a Google Drive shared folder into the current project's media library. Pass the full folder URL. Files appear in get_media after downloading.",
+            inputSchema: objectSchema(
+                properties: [
+                    "folderUrl": ["type": "string", "description": "Full Google Drive folder URL (e.g. https://drive.google.com/drive/folders/ABC123)"],
+                    "folderId": ["type": "string", "description": "Optional. Destination media folder id (from list_folders). Omit for project root."],
+                ],
+                required: ["folderUrl"]
             )
         ),
     ]

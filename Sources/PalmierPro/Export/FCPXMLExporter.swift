@@ -71,10 +71,19 @@ enum FCPXMLTarget: String, CaseIterable, Identifiable, Sendable {
 ///
 /// What does NOT: keyframed audio volume and audio fades (Resolve drops both itself); text
 /// background boxes (no FCPXML form); crop keyframes; title rotation/scale; color &
-/// effects; Lottie clips.
+/// effects; Lottie clips; adjustment layers (their effects have no FCPXML mapping — the caller
+/// should warn via `unsupportedAdjustmentCount`).
 ///
 /// Reference: https://developer.apple.com/documentation/professional-video-applications/fcpxml-reference
 enum FCPXMLExporter {
+    /// Adjustment layers carry color/effects, which FCPXML export doesn't transport;
+    /// callers use this to warn the user that grading on them will be dropped.
+    static func unsupportedAdjustmentCount(in timeline: Timeline) -> Int {
+        timeline.tracks.reduce(0) { count, track in
+            count + track.clips.filter { $0.mediaType == .adjustment && $0.effects?.isEmpty == false }.count
+        }
+    }
+
     static func export(timeline: Timeline, resolver: MediaResolver,
                        resolveTimeline: @escaping @Sendable (String) -> Timeline? = { _ in nil },
                        version: FCPXMLVersion = .default, target: FCPXMLTarget = .default,
@@ -371,7 +380,9 @@ enum FCPXMLExporter {
                         return titleNode(for: item)
                     case .audio, .video, .image, .sequence:
                         return assetClipNode(for: item)
-                    case .lottie:
+                    case .lottie, .adjustment:
+                        // No FCPXML form: Lottie has no source FCP can read; adjustment layers
+                        // only carry color/effects, which this exporter doesn't transport.
                         return nil
                     }
                 }
@@ -824,7 +835,9 @@ enum FCPXMLExporter {
             switch clip.mediaType {
             case .text:
                 return clip.textContent?.isEmpty == false
-            case .lottie, .sequence:
+            case .lottie, .adjustment, .sequence:
+                // Not exportable: no media source (adjustment layers' color/effects
+                // don't transport — the export UI warns via unsupportedAdjustmentCount).
                 return false
             case .audio, .video, .image:
                 return resolver.resolveURL(for: clip.mediaRef) != nil

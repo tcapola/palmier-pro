@@ -1,0 +1,70 @@
+{
+  "datasetName": "Malay Wedding Reference Dataset",
+  "domain": "malay_wedding",
+  "culture": "Malay (Malaysia/Singapore/Brunei)",
+  "totalReferences": 676,
+  "momentTypes": {
+    "akad_nikah": 215,
+    "couple_portrait": 161,
+    "reception": 149,
+    "pelamin": 113,
+    "venue_establishing": 90,
+    "salam_family": 66,
+    "bride_prep": 60,
+    "ring_exchange": 49,
+    "guest_reaction": 41,
+    "family_portrait": 41,
+    "groom_prep": 39,
+    "decor_detail": 34,
+    "exit_or_closing": 28,
+    "hantaran_detail": 25,
+    "makan_beradab": 13
+  },
+  "sourcePlatforms": {
+    "youtube": 242
+  },
+  "typicalPacing": "slow_romantic for ceremony, mixed for reception highlights",
+  "preferredComposition": "closeup for reactions, wide for venue/scene, medium for akad",
+  "audioPatterns": "traditional music during pelamin, silent/reverent during akad, upbeats for reception",
+  "generated_at": "2026-06-24T01:41:47.673551",
+  "avgDurationSec": 637.9628099173553,
+  "version": "1.4",
+  "momentCategories": {
+    "scene": [
+      "venue_establishing",
+      "decor_detail",
+      "couple_portrait"
+    ],
+    "preparation": [
+      "bride_prep",
+      "groom_prep",
+      "hantaran_detail",
+      "groom_arrival"
+    ],
+    "ceremony": [
+      "akad_nikah",
+      "ring_exchange",
+      "doa",
+      "bride_entrance",
+      "bride_processional"
+    ],
+    "family": [
+      "salam_family",
+      "family_portrait",
+      "guest_reaction"
+    ],
+    "celebration": [
+      "pelamin",
+      "reception",
+      "makan_beradab",
+      "exit_or_closing"
+    ],
+    "bride_entrance": "scene",
+    "editorial_transition": "scene",
+    "groom_entrance": "scene",
+    "bride_processional": "scene",
+    "new:_baby_moment": "scene",
+    "new_type": "scene"
+  },
+  "totalShotRecords": 7069
+}

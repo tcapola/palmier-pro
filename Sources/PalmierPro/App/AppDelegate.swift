@@ -7,10 +7,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
 
+        InstallLocation.offerMoveIfLaunchedFromDMG()
+
         // Start Sparkle updater
         _ = Updater.shared
 
-        HomeWindowController.shared.showWindow(nil)
+        // Restore the Supabase session (no gate — sign-in only unlocks the LLM proxy).
+        AuthCoordinator.start()
+
+        if UserProfileStore.shared.isOnboarded {
+            HomeWindowController.shared.showWindow(nil)
+        } else {
+            OnboardingWindowController.shared.showWindow(nil)
+        }
+
+        // Warn when connectivity drops; AI/online features require internet.
+        NetworkMonitor.shared.start()
         Task.detached(priority: .utility) {
             Project.ensureStorageDirectory()
         }
@@ -94,5 +106,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showTutorial(_ sender: Any?) {
         guard let editor = AppState.shared.activeProject?.editorViewModel else { return }
         editor.tour.start(in: editor)
+    }
+
+    @MainActor
+    @objc func signIn(_ sender: Any?) {
+        SignInWindowController.shared.showWindow(nil)
+        SignInWindowController.shared.window?.makeKeyAndOrderFront(nil)
+    }
+
+    @MainActor
+    @objc func signOut(_ sender: Any?) {
+        Task { await SupabaseService.shared.signOut() }
+    }
+
+    @MainActor
+    @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(signIn(_:)): return !SupabaseService.shared.isSignedIn
+        case #selector(signOut(_:)): return SupabaseService.shared.isSignedIn
+        default: return true
+        }
     }
 }

@@ -83,7 +83,7 @@ enum EditSubmitter {
             case .unknownModel(let id): "Model no longer available: \(id)"
             case .missingSource: "Cannot rerun: source not recorded"
             case .invalid(let msg): msg
-            case .unauthorized: "Subscribe to Palmier to rerun generations"
+            case .unauthorized: "Subscribe to Kawenreel to rerun generations"
             }
         }
     }
@@ -296,7 +296,7 @@ enum EditSubmitter {
         case .image:
             guard let m = ImageModelConfig.nanoBananaPro else { return nil }
             modelId = m.id
-        case .audio, .text, .lottie, .sequence:
+        case .audio, .text, .lottie, .adjustment, .sequence:
             return nil
         }
         var stored = GenerationInput(prompt: "", model: modelId, duration: 0, aspectRatio: "", resolution: nil)

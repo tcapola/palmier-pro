@@ -40,6 +40,11 @@ final class AppState {
         }
         let service = MCPService(editorProvider: { [weak self] in
             self?.activeProject?.editorViewModel
+        }, openProject: { [weak self] path in
+            guard let self else { throw ToolError("App state unavailable") }
+            let url = URL(fileURLWithPath: path)
+            let project = try await self.openProjectAsync(at: url)
+            return project.editorViewModel
         })
         service.start()
         mcpService = service
@@ -203,6 +208,7 @@ final class AppState {
     }
 
     func createProjectInteractively() {
+
         let panel = NSSavePanel()
         panel.allowedContentTypes = [Self.projectContentType]
         panel.nameFieldStringValue = Project.defaultProjectName

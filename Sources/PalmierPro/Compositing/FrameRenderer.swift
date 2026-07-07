@@ -16,10 +16,30 @@ enum FrameRenderer {
         let frame = Int((compositionTime.seconds * Double(instruction.fps)).rounded())
 
         let base = CIImage(color: .black).cropped(to: renderRect)
-        let accum = composite(
+        var accum = composite(
             layers: instruction.layers, over: base, frame: frame,
             renderSize: instruction.renderSize, sourceFrame: sourceFrame, gateByClipRange: false
         )
+        if let ratio = instruction.letterboxRatio, ratio > 0 {
+            let canvasAspect = renderRect.width / renderRect.height
+            if ratio > canvasAspect {
+                // Letterbox: horizontal bars top and bottom
+                let barH = max(0, (renderRect.height - renderRect.width / ratio) / 2)
+                let black = CIImage(color: .black)
+                let bottom = black.cropped(to: CGRect(x: 0, y: 0, width: renderRect.width, height: barH))
+                let top = black.cropped(to: CGRect(x: 0, y: renderRect.height - barH, width: renderRect.width, height: barH))
+                accum = bottom.composited(over: accum)
+                accum = top.composited(over: accum)
+            } else if ratio < canvasAspect {
+                // Pillarbox: vertical bars left and right
+                let barW = max(0, (renderRect.width - renderRect.height * ratio) / 2)
+                let black = CIImage(color: .black)
+                let left = black.cropped(to: CGRect(x: 0, y: 0, width: barW, height: renderRect.height))
+                let right = black.cropped(to: CGRect(x: renderRect.width - barW, y: 0, width: barW, height: renderRect.height))
+                accum = left.composited(over: accum)
+                accum = right.composited(over: accum)
+            }
+        }
         context.render(accum, to: output, bounds: renderRect, colorSpace: nil)
         tag709(output)
     }
@@ -49,6 +69,10 @@ enum FrameRenderer {
             case .text:
                 image = composedTextLayer(layer, frame: frame, renderSize: renderSize,
                                           bakeOpacity: isNormal)
+            case .adjustment:
+                // Adjustment layers apply their effects onto the composited result so far.
+                accum = applyAdjustmentLayer(layer, accum: accum, frame: frame)
+                continue
             case .group(let children, let canvas):
                 image = composedGroupLayer(layer, children: children, canvas: canvas, frame: frame,
                                            renderSize: renderSize, sourceFrame: sourceFrame, bakeOpacity: isNormal)
@@ -99,6 +123,23 @@ enum FrameRenderer {
         f?.setValue(blended, forKey: "inputTargetImage")
         f?.setValue(opacity, forKey: "inputTime")
         return (f?.outputImage ?? blended).cropped(to: background.extent)
+    }
+
+    /// Apply adjustment layer effects to the composited image so far.
+    private static func applyAdjustmentLayer(
+        _ layer: LayerPlan,
+        accum: CIImage,
+        frame: Int
+    ) -> CIImage {
+        let clip = layer.clip
+        guard let effects = clip.effects, !effects.isEmpty else { return accum }
+        var image = accum.unpremultiplyingAlpha()
+        let offset = frame - clip.startFrame
+        for effect in effects where effect.enabled {
+            guard let descriptor = EffectRegistry.descriptor(id: effect.type) else { continue }
+            image = descriptor.render(image, effect: effect, atOffset: offset)
+        }
+        return image
     }
 
     /// Tag output Rec. 709 at the buffer level so downstream reads our bytes correctly.

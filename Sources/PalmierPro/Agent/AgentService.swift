@@ -6,27 +6,53 @@ import Observation
 final class AgentService {
 
     private var apiKey: String = ""
+    private var openRouterKey: String = ""
     private var apiKeyObserver: NSObjectProtocol?
+    private var openRouterKeyObserver: NSObjectProtocol?
 
     init() {
-        reloadAPIKey()
+        reloadKeys()
         apiKeyObserver = NotificationCenter.default.addObserver(
             forName: .anthropicAPIKeyChanged,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.reloadAPIKey()
+                self?.reloadKeys()
+            }
+        }
+        openRouterKeyObserver = NotificationCenter.default.addObserver(
+            forName: .openRouterAPIKeyChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.reloadKeys()
             }
         }
     }
 
-    private func reloadAPIKey() {
+    /// True while a keychain read is stuck (permission dialog pending or denied),
+    /// which happens on dev builds whose signature changed since the key was saved.
+    private(set) var keychainReadBlocked = false
+
+    private func reloadKeys() {
         Task { [weak self] in
-            let key = await Task.detached(priority: .utility) {
-                AnthropicKeychain.load() ?? ""
-            }.value
-            self?.apiKey = key
+            let read = Task.detached(priority: .utility) {
+                (anthropic: AnthropicKeychain.load() ?? "", openRouter: OpenRouterKeychain.load() ?? "")
+            }
+            let warn = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { return }
+                self?.keychainReadBlocked = true
+                Log.agent.warning("keychain read blocked — permission dialog pending or denied")
+            }
+            let keys = await read.value
+            warn.cancel()
+            guard let self else { return }
+            self.keychainReadBlocked = false
+            self.apiKey = keys.anthropic
+            self.openRouterKey = keys.openRouter
         }
     }
 
@@ -34,14 +60,69 @@ final class AgentService {
         if let token = apiKeyObserver {
             NotificationCenter.default.removeObserver(token)
         }
+        if let token = openRouterKeyObserver {
+            NotificationCenter.default.removeObserver(token)
+        }
     }
 
     var hasApiKey: Bool { !apiKey.isEmpty }
+    var hasOpenRouterKey: Bool { !openRouterKey.isEmpty }
+
+    var providerMode: AgentProviderMode = {
+        if let raw = UserDefaults.standard.string(forKey: "agentProviderMode"),
+           let mode = AgentProviderMode(rawValue: raw) {
+            return mode
+        }
+        return .defaultSetting
+    }() {
+        didSet { UserDefaults.standard.set(providerMode.rawValue, forKey: "agentProviderMode") }
+    }
 
     var canStream: Bool {
-        if hasApiKey { return true }
-        let account = AccountService.shared
-        return account.isSignedIn && account.hasCredits
+        switch providerMode {
+        case .claudeOwnKey:
+            return hasApiKey
+        case .defaultSetting:
+            if hasOpenRouterKey { return true }
+            return SupabaseService.shared.isSignedIn
+        }
+    }
+
+    /// Compact live snapshot of the project injected into the system prompt every turn, so the
+    /// agent always knows what's already imported / on the timeline and never asks the user.
+    private var projectSnapshot: String {
+        guard let editor else { return "" }
+        let t = editor.timeline
+        let totalSec = t.fps > 0 ? Double(t.totalFrames) / Double(t.fps) : 0
+
+        var vIdx = 0, aIdx = 0
+        let trackLines: [String] = t.tracks.map { track in
+            let label: String
+            if track.type == .audio { aIdx += 1; label = "A\(aIdx)" } else { vIdx += 1; label = "V\(vIdx)" }
+            return "\(label)/\(track.type.rawValue): \(track.clips.count) clip(s)"
+        }
+        let tracksDesc = trackLines.isEmpty ? "empty (no tracks yet)" : trackLines.joined(separator: ", ")
+
+        let assets = editor.mediaAssets
+        let vids = assets.filter { $0.type == .video }
+        let auds = assets.filter { $0.type == .audio }
+        let imgs = assets.filter { $0.type == .image }
+        func names(_ xs: [MediaAsset], _ maxN: Int) -> String {
+            let shown = xs.prefix(maxN).map { "\"\($0.name)\"" }.joined(separator: ", ")
+            return xs.count > maxN ? shown + " +\(xs.count - maxN) more" : shown
+        }
+        var lib = ["\(vids.count) video, \(auds.count) audio, \(imgs.count) image"]
+        if !auds.isEmpty { lib.append("audio: \(names(auds, 8))") }
+        if !imgs.isEmpty { lib.append("images: \(names(imgs, 6))") }
+        if !vids.isEmpty { lib.append("video e.g. \(names(vids, 4))") }
+
+        return """
+
+
+            # Current project (live — never ask the user what's imported or on the timeline; it's already here. Use get_media / get_timeline for full detail before editing.)
+            - Timeline: \(t.width)×\(t.height) @ \(t.fps)fps, \(String(format: "%.1f", totalSec))s — \(tracksDesc).
+            - Media library: \(lib.joined(separator: "; ")).
+            """
     }
 
     var availableModels: [AnthropicModel] {
@@ -51,11 +132,19 @@ final class AgentService {
 
     private func selectClient() -> (any AgentClient)? {
         let chosen = effectiveModel
-        if hasApiKey { return AnthropicClient(apiKey: apiKey, model: chosen) }
-        if AccountService.shared.isSignedIn {
-            return PalmierClient(model: chosen)
+        switch providerMode {
+        case .claudeOwnKey:
+            guard hasApiKey else { return nil }
+            return AnthropicClient(apiKey: apiKey, model: chosen)
+        case .defaultSetting:
+            if let config = OpenAICompatibleConfig.resolved() {
+                return OpenAICompatibleClient(config: config)
+            }
+            if let token = SupabaseService.shared.currentAccessToken {
+                return OpenAICompatibleClient(config: .kawenreelProxy(accessToken: token))
+            }
+            return nil
         }
-        return nil
     }
 
     var effectiveModel: AnthropicModel {
@@ -314,6 +403,7 @@ final class AgentService {
             mentions: referencedMentions, contextHint: contextHint
         ))
         streamError = nil
+
         kickOffStream()
     }
 
@@ -361,7 +451,7 @@ final class AgentService {
 
             do {
                 let stream = client.stream(
-                    system: AgentInstructions.serverInstructions + AgentInstructions.skillsSection(SkillStore.shared.skillIndex),
+                    system: AgentInstructions.serverInstructions + AgentInstructions.skillsSection(SkillStore.shared.skillIndex) + projectSnapshot,
                     tools: tools,
                     messages: apiMsgs
                 )
@@ -377,6 +467,8 @@ final class AgentService {
                         appendToolUse(id: id, name: name, inputJSON: inputJSON, toAssistant: assistantID)
                     case .messageStop(let reason):
                         stopReason = reason
+                    case .usage(let model, let provider, let usage):
+                        TokenUsageTracker.shared.record(model: model, provider: provider, providerMode: providerMode, usage: usage)
                     }
                 }
 

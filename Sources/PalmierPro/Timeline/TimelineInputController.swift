@@ -161,7 +161,7 @@ final class TimelineInputController {
                     originalTrimEnd: effectiveTrimEnd(for: clip),
                     originalStartFrame: clip.startFrame,
                     originalDuration: clip.durationFrames,
-                    hasNoSourceMedia: clip.mediaType == .image || clip.mediaType == .text,
+                    hasNoSourceMedia: clip.mediaType == .image || clip.mediaType == .text || clip.mediaType == .adjustment,
                     propagateToLinked: linkedOn,
                     isRipple: rippleTrim
                 ))
@@ -173,7 +173,7 @@ final class TimelineInputController {
                     originalTrimEnd: effectiveTrimEnd(for: clip),
                     originalStartFrame: clip.startFrame,
                     originalDuration: clip.durationFrames,
-                    hasNoSourceMedia: clip.mediaType == .image || clip.mediaType == .text,
+                    hasNoSourceMedia: clip.mediaType == .image || clip.mediaType == .text || clip.mediaType == .adjustment,
                     propagateToLinked: linkedOn,
                     isRipple: rippleTrim
                 ))
