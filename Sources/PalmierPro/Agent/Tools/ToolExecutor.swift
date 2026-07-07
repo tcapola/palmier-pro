@@ -106,6 +106,9 @@ final class ToolExecutor {
         case .removeWords:   return try await removeWords(editor, args)
         case .removeSilence: return try removeSilence(editor, args)
         case .syncClips:     return try await syncClips(editor, args)
+        case .manageMulticam: return try await manageMulticam(editor, args)
+        case .changeCam:     return try changeCam(editor, args)
+        case .getMulticam:   return try getMulticam(editor, args)
         case .undo:          return try undo(editor)
         case .addTexts:      return try addTexts(editor, args)
         case .updateText:    return try updateText(editor, args)
@@ -150,9 +153,11 @@ final class ToolExecutor {
         guard undoManager.undoActionName == expected else {
             throw ToolError("The most recent change ('\(undoManager.undoActionName)') wasn't made by the assistant — not undoing it.")
         }
+        let activeBefore = editor.activeTimelineId
         undoManager.undo()
         agentUndoStack.removeLast()
-        return .ok("Undid: \(expected). The timeline is restored to its state before that edit; re-read with get_timeline or get_transcript before editing again.")
+        let switched = editor.activeTimelineId != activeBefore ? " Active timeline changed." : ""
+        return .ok("Undid: \(expected).\(switched) The timeline is restored to its state before that edit; re-read with get_timeline or get_transcript before editing again.")
     }
 
     // Shared helpers used by tool extensions in other files.
